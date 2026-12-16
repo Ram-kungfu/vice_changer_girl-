@@ -1,0 +1,9 @@
+{
+  "appId": "com.shop.femalecall",
+  "appName": "Shop Dialer",
+  "webDir": "public",
+  "server": {
+    "url": "https://आपका-render-लिंक/dialer.html",
+    "cleartext": false
+  }
+}
