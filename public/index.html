@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Female Voice Call</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100vh;
+      background: radial-gradient(circle at top, #1e293b, #0f172a);
+      color: #f8fafc;
+    }
+    body {
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .box {
+      width: 100%; max-width: 440px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+    h2 { margin: 0 0 6px; font-size: 20px; letter-spacing: 0.3px; }
+    .subtitle { color: #94a3b8; font-size: 12px; margin-bottom: 18px; }
+    label {
+      display: block; font-size: 13px; margin-bottom: 6px; color: #cbd5e1;
+      font-weight: 500;
+    }
+    input[type="text"] {
+      width: 100%; padding: 11px 13px; border-radius: 10px;
+      border: 1px solid #475569; background: #0f172a; color: #fff;
+      font-size: 15px; margin-bottom: 16px;
+      outline: none; transition: border-color 0.2s;
+    }
+    input[type="text"]:focus { border-color: #38bdf8; }
+    input[type="text"]:disabled { opacity: 0.6; cursor: not-allowed; }
+    input[type="range"] {
+      width: 100%; margin-bottom: 16px; accent-color: #38bdf8; cursor: pointer;
+    }
+    .row { display: flex; gap: 10px; margin-bottom: 4px; }
+    button {
+      flex: 1; padding: 13px; border: none; border-radius: 10px;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    .call-btn { background: #16a34a; color: #fff; }
+    .end-btn { background: #dc2626; color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status {
+      margin-top: 16px; padding: 11px 13px; border-radius: 10px;
+      background: #0f172a; border-left: 4px solid #38bdf8;
+      font-size: 13px; line-height: 1.5;
+    }
+    .err {
+      margin-top: 8px; color: #fca5a5; font-size: 12px;
+      min-height: 16px; line-height: 1.4;
+    }
+    .audio-wrap { margin-top: 14px; }
+    #remoteAudio { width: 100%; }
+    .tip {
+      margin-top: 14px; padding: 10px 12px;
+      background: #0b1220; border-radius: 8px;
+      font-size: 11px; color: #94a3b8; line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>🎙️ Female Voice Call</h2>
+    <div class="subtitle">लड़की की आवाज़ में फ्री कॉल (API Key नहीं चाहिए)</div>
+
+    <label for="codeInput">Call Code</label>
+    <input id="codeInput" type="text" value="call-123"
+           maxlength="64" autocomplete="off" spellcheck="false"
+           pattern="[a-zA-Z0-9_-]+" />
+
+    <label for="pitchInput">
+      Pitch (लड़की की आवाज़): <strong id="pitchText">+5.6</strong> semitones
+    </label>
+    <input id="pitchInput" type="range" min="3.0" max="8.5"
+           step="0.2" value="5.6" />
+
+    <div class="row">
+      <button id="callBtn" class="call-btn" type="button">कॉल करें</button>
+      <button id="endBtn" class="end-btn" type="button" disabled>कॉल काटें</button>
+    </div>
+
+    <div id="statusBox" class="status">तैयार है — Call Code डालकर "कॉल करें" दबाएँ।</div>
+    <div id="errBox" class="err"></div>
+
+    <div class="audio-wrap">
+      <audio id="remoteAudio" autoplay playsinline controls></audio>
+    </div>
+
+    <div class="tip">
+      💡 दोनों डिवाइस पर <b>एक ही Call Code</b> डालें। दूसरा यूज़र जुड़ने पर कॉल अपने-आप कनेक्ट हो जाएगी।
+      माइक के लिए <b>HTTPS या localhost</b> ज़रूरी है। इको से बचने के लिए <b>हेडफोन</b> लगाएँ।
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    "use strict";
+
+    /* ---------- DOM refs ---------- */
+    const codeInput = document.getElementById("codeInput");
+    const pitchInput = document.getElementById("pitchInput");
+    const pitchText = document.getElementById("pitchText");
+    const callBtn = document.getElementById("callBtn");
+    const endBtn = document.getElementById("endBtn");
+    const statusBox = document.getElementById("statusBox");
+    const errBox = document.getElementById("errBox");
+    const remoteAudio = document.getElementById("remoteAudio");
+
+    /* ---------- ICE configuration ---------- */
+    /* नोट: openrelay फ्री TURN है, कभी-कभी बंद/धीमा हो सकता है।
+       पक्की कॉलिंग के लिए अपना coturn सर्वर लगाएँ। */
+    const rtcConfig = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        {
+          urls: [
+            "turn:openrelay.metered.ca:80",
+            "turn:openrelay.metered.ca:443",
+            "turn:openrelay.metered.ca:443?transport=tcp"
+          ],
+          username: "openrelayproject",
+          credential: "openrelayproject"
+        }
+      ],
+      iceCandidatePoolSize: 4
+    };
+
+    /* ---------- State ---------- */
+    let socket = null;
+    let pc = null;
+    let micStream = null;
+    let outStream = null;      /* बदली हुई (female) आवाज़ का stream */
+    let audioCtx = null;
+    let processor = null;
+    let pendingIce = [];
+    let pitchVal = parseFloat(pitchInput.value);
+
+    /* ---------- UI helpers ---------- */
+    function setStatus(msg) { statusBox.textContent = msg; }
+    function setErr(msg) { errBox.textContent = msg || ""; }
+
+    pitchInput.addEventListener("input", () => {
+      pitchVal = parseFloat(pitchInput.value);
+      if (Number.isNaN(pitchVal)) pitchVal = 5.6;
+      pitchText.textContent = "+" + pitchVal.toFixed(1);
+    });
+
+    /* ---------- Pitch shifter (two-tap crossfade delay line) ---------- */
+    function createPitchShifter(ctx) {
+      const BUF = 16384;
+      const MASK = BUF - 1;
+      const buf = new Float32Array(BUF);
+      let w = 0;
+      let phase = 0;
+
+      const node = ctx.createScriptProcessor(2048, 1, 1);
+
+      function tap(pos) {
+        const i0 = Math.floor(pos);
+        const f = pos - i0;
+        return buf[i0 & MASK] * (1 - f) + buf[(i0 + 1) & MASK] * f;
+      }
+
+      node.onaudioprocess = (event) => {
+        const input = event.inputBuffer.getChannelData(0);
+        const output = event.outputBuffer.getChannelData(0);
+        try {
+          const ratio = Math.pow(2, pitchVal / 12);
+          const W = Math.min(Math.floor(ctx.sampleRate * 0.05), BUF / 2 - 4);
+          const step = (1 - ratio) / W;
+
+          for (let i = 0; i < input.length; i++) {
+            buf[w] = input[i];
+
+            const p1 = phase;
+            let p2 = phase + 0.5;
+            if (p2 >= 1) p2 -= 1;
+
+            const a = tap(w - (p1 * W + 1));
+            const b = tap(w - (p2 * W + 1));
+            const g1 = Math.sin(Math.PI * p1);
+            const g2 = Math.sin(Math.PI * p2);
+            output[i] = a * g1 * g1 + b * g2 * g2;
+
+            phase += step;
+            if (phase >= 1) phase -= 1;
+            if (phase < 0) phase += 1;
+
+            w = (w + 1) & MASK;
+          }
+        } catch (err) {
+          output.fill(0);
+          setErr("ऑडियो प्रोसेसिंग एरर: " + err.message);
+        }
+      };
+
+      return node;
+    }
+
+    /* ---------- माइक + आवाज़ बदलने की पाइपलाइन ---------- */
+    async function startAudioPipeline() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("इस ब्राउज़र में माइक सपोर्ट नहीं है। कृपया Chrome/Edge इस्तेमाल करें।");
+      }
+      if (!window.isSecureContext) {
+        throw new Error("माइक के लिए HTTPS या localhost ज़रूरी है।");
+      }
+
+      /* AudioContext click के तुरंत बाद बनता है (user gesture) */
+      const AudioContextRef = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextRef) throw new Error("Web Audio API सपोर्ट नहीं है।");
+      audioCtx = new AudioContextRef();
+      try { await audioCtx.resume(); } catch (_e) {}
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1
+        },
+        video: false
+      });
+
+      /* अगर इसी बीच यूज़र ने कॉल काट दी हो */
+      if (!audioCtx) {
+        stream.getTracks().forEach((t) => t.stop());
+        throw new Error("कॉल रद्द की गई।");
+      }
+      micStream = stream;
+
+      const ctx = audioCtx;
+      const srcNode = ctx.createMediaStreamSource(micStream);
+      processor = createPitchShifter(ctx);
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 150;
+
+      const presence = ctx.createBiquadFilter();
+      presence.type = "peaking";
+      presence.frequency.value = 2800;
+      presence.Q.value = 0.9;
+      presence.gain.value = 3;
+
+      const comp = ctx.createDynamicsCompressor();
+      const destNode = ctx.createMediaStreamDestination();
+
+      srcNode.connect(processor);
+      processor.connect(hp);
+      hp.connect(presence);
+      presence.connect(comp);
+      comp.connect(destNode);
+
+      outStream = destNode.stream;
+    }
+
+    /* ---------- Peer connection ---------- */
+    function closePeer() {
+      pendingIce = [];
+      remoteAudio.srcObject = null;
+      if (pc) {
+        const old = pc;
+        pc = null;
+        old.ontrack = null;
+        old.onicecandidate = null;
+        old.onconnectionstatechange = null;
+        try { old.close(); } catch (_e) {}
+      }
+    }
+
+    function createPeer() {
+      closePeer();
+      if (!outStream) throw new Error("माइक तैयार नहीं है।");
+
+      const peer = new RTCPeerConnection(rtcConfig);
+      pc = peer;
+
+      outStream.getTracks().forEach((track) => peer.addTrack(track, outStream));
+
+      peer.ontrack = (event) => {
+        try {
+          const stream = (event.streams && event.streams[0])
+            ? event.streams[0]
+            : new MediaStream([event.track]);
+          remoteAudio.srcObject = stream;
+          const p = remoteAudio.play();
+          if (p && p.catch) {
+            p.catch(() => setErr("आवाज़ सुनने के लिए ऊपर के प्लेयर में ▶ दबाएँ।"));
+          }
+        } catch (err) {
+          setErr("रिमोट ऑडियो सेट करने में एरर: " + err.message);
+        }
+      };
+
+      peer.onicecandidate = (event) => {
+        if (event.candidate && socket) {
+          socket.emit("ice", { candidate: event.candidate });
+        }
+      };
+
+      peer.onconnectionstatechange = () => {
+        if (pc !== peer) return;
+        const state = peer.connectionState;
+        if (state === "connected") {
+          setErr("");
+          setStatus("✅ कॉल जुड़ गई! सामने वाले को लड़की की आवाज़ सुनाई दे रही है।");
+        } else if (state === "failed") {
+          setStatus("❌ कनेक्शन फेल हो गया। कृपया कॉल काटकर दोबारा कोशिश करें।");
+        } else if (state === "disconnected") {
+          setStatus("⚠️ कनेक्शन कट गया।");
+        } else if (state === "closed") {
+          setStatus("कॉल बंद हो गई।");
+        }
+      };
+
+      return peer;
+    }
+
+    async function flushPendingIce(peer) {
+      const list = pendingIce;
+      pendingIce = [];
+      for (const c of list) {
+        try { await peer.addIceCandidate(c); }
+        catch (err) { console.warn("ICE error:", err.message); }
+      }
+    }
+
+    /* ---------- Cleanup everything ---------- */
+    async function cleanup() {
+      closePeer();
+
+      if (socket) {
+        const s = socket;
+        socket = null;
+        try { s.removeAllListeners(); s.disconnect(); } catch (_e) {}
+      }
+      if (processor) {
+        try { processor.disconnect(); } catch (_e) {}
+        processor.onaudioprocess = null;
+        processor = null;
+      }
+      outStream = null;
+      if (micStream) {
+        micStream.getTracks().forEach((t) => { try { t.stop(); } catch (_e) {} });
+        micStream = null;
+      }
+      if (audioCtx) {
+        const ctx = audioCtx;
+        audioCtx = null;
+        try { await ctx.close(); } catch (_e) {}
+      }
+
+      callBtn.disabled = false;
+      endBtn.disabled = true;
+      codeInput.disabled = false;
+    }
+
+    /* ---------- Socket + signaling ---------- */
+    function connectSocket(code) {
+      const s = io({ transports: ["websocket", "polling"] });
+      socket = s;
+
+      s.on("connect", () => {
+        /* हर connect/reconnect पर रूम दोबारा जॉइन */
+        closePeer();
+        s.emit("join-call", code);
+      });
+
+      s.on("connect_error", (err) => {
+        setErr("सर्वर से कनेक्ट नहीं हो पाया: " + err.message);
+      });
+
+      s.on("call-error", async (msg) => {
+        await cleanup();
+        setErr(msg || "कॉल एरर");
+        setStatus("कॉल शुरू नहीं हो पाई।");
+      });
+
+      s.on("joined-call", ({ users }) => {
+        setErr("");
+        setStatus(`रूम "${code}" में जुड़े (${users}/2)। दूसरे के जुड़ने का इंतज़ार...`);
+      });
+
+      s.on("user-joined", async () => {
+        try {
+          setStatus("दूसरा यूज़र जुड़ गया, कनेक्शन बनाया जा रहा है...");
+          const peer = createPeer();
+          const offer = await peer.createOffer();
+          await peer.setLocalDescription(offer);
+          s.emit("offer", { sdp: peer.localDescription });
+        } catch (err) {
+          setErr("Offer बनाने में एरर: " + err.message);
+        }
+      });
+
+      s.on("offer", async ({ sdp }) => {
+        try {
+          setStatus("Offer मिला, जवाब तैयार किया जा रहा है...");
+          const peer = createPeer();
+          await peer.setRemoteDescription(sdp);
+          await flushPendingIce(peer);
+          const answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+          s.emit("answer", { sdp: peer.localDescription });
+        } catch (err) {
+          setErr("Offer हैंडल करने में एरर: " + err.message);
+        }
+      });
+
+      s.on("answer", async ({ sdp }) => {
+        try {
+          const peer = pc;
+          if (!peer || peer.signalingState !== "have-local-offer") return;
+          await peer.setRemoteDescription(sdp);
+          await flushPendingIce(peer);
+        } catch (err) {
+          setErr("Answer सेट करने में एरर: " + err.message);
+        }
+      });
+
+      s.on("ice", async ({ candidate }) => {
+        const peer = pc;
+        if (!peer || !candidate) return;
+        if (peer.remoteDescription) {
+          try { await peer.addIceCandidate(candidate); }
+          catch (err) { console.warn("ICE error:", err.message); }
+        } else {
+          pendingIce.push(candidate);
+        }
+      });
+
+      s.on("user-left", () => {
+        closePeer();
+        setStatus("दूसरा यूज़र कॉल से हट गया। नए यूज़र का इंतज़ार...");
+      });
+    }
+
+    /* ---------- Start call ---------- */
+    callBtn.addEventListener("click", async () => {
+      setErr("");
+      const code = codeInput.value.trim();
+
+      if (!code) {
+        setErr("कृपया Call Code डालें।");
+        return;
+      }
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(code)) {
+        setErr("Call Code में सिर्फ अक्षर, अंक, - और _ हो सकते हैं।");
+        return;
+      }
+      if (typeof io !== "function") {
+        setErr("socket.io लोड नहीं हुआ। सर्वर चालू है या नहीं जाँचें।");
+        return;
+      }
+
+      callBtn.disabled = true;
+      endBtn.disabled = false;
+      codeInput.disabled = true;
+
+      try {
+        setStatus("माइक चालू किया जा रहा है...");
+        await startAudioPipeline();
+        setStatus("कॉल मिलाई जा रही है...");
+        connectSocket(code);
+      } catch (err) {
+        await cleanup();
+        setErr("कॉल शुरू करने में एरर: " + err.message);
+        setStatus("कॉल शुरू नहीं हो पाई।");
+      }
+    });
+
+    /* ---------- End call ---------- */
+    endBtn.addEventListener("click", async () => {
+      await cleanup();
+      setErr("");
+      setStatus("कॉल समाप्त हो गई।");
+    });
+
+    /* ---------- Cleanup on tab close ---------- */
+    window.addEventListener("beforeunload", () => {
+      try {
+        if (socket) socket.disconnect();
+        if (micStream) micStream.getTracks().forEach((t) => t.stop());
+        if (pc) pc.close();
+      } catch (_e) { /* ignore */ }
+    });
+  </script>
+</body>
+  </html>
