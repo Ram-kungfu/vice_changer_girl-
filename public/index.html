@@ -30,14 +30,14 @@
       display: block; font-size: 13px; margin-bottom: 6px; color: #cbd5e1;
       font-weight: 500;
     }
-    input[type="text"] {
+    input[type="text"], select {
       width: 100%; padding: 11px 13px; border-radius: 10px;
       border: 1px solid #475569; background: #0f172a; color: #fff;
       font-size: 15px; margin-bottom: 16px;
       outline: none; transition: border-color 0.2s;
     }
-    input[type="text"]:focus { border-color: #38bdf8; }
-    input[type="text"]:disabled { opacity: 0.6; cursor: not-allowed; }
+    input[type="text"]:focus, select:focus { border-color: #38bdf8; }
+    input[type="text"]:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
     input[type="range"] {
       width: 100%; margin-bottom: 16px; accent-color: #38bdf8; cursor: pointer;
     }
@@ -72,18 +72,38 @@
 <body>
   <div class="box">
     <h2>🎙️ Female Voice Call</h2>
-    <div class="subtitle">लड़की की आवाज़ में फ्री कॉल (API Key नहीं चाहिए)</div>
+    <div class="subtitle">आवाज़ बदलकर फ्री कॉल (API Key नहीं चाहिए)</div>
 
     <label for="codeInput">Call Code</label>
     <input id="codeInput" type="text" value="call-123"
            maxlength="64" autocomplete="off" spellcheck="false"
            pattern="[a-zA-Z0-9_-]+" />
 
-    <label for="pitchInput">
-      Pitch (लड़की की आवाज़): <strong id="pitchText">+5.6</strong> semitones
+    <label for="outMode">मेरी आवाज़ भेजें (सामने वाले को सुनाई देगी)</label>
+    <select id="outMode">
+      <option value="girl" selected>लड़की की आवाज़</option>
+      <option value="boy">लड़के की आवाज़</option>
+      <option value="orig">असली आवाज़</option>
+    </select>
+
+    <label for="inMode">सामने वाले की आवाज़ मैं सुनूँ</label>
+    <select id="inMode">
+      <option value="boy" selected>लड़के की आवाज़</option>
+      <option value="girl">लड़की की आवाज़</option>
+      <option value="orig">असली आवाज़</option>
+    </select>
+
+    <label for="girlInput">
+      लड़की पिच: <strong id="girlText">+5.6</strong> semitones
     </label>
-    <input id="pitchInput" type="range" min="3.0" max="8.5"
+    <input id="girlInput" type="range" min="3.0" max="8.5"
            step="0.2" value="5.6" />
+
+    <label for="boyInput">
+      लड़का पिच: <strong id="boyText">-5.0</strong> semitones
+    </label>
+    <input id="boyInput" type="range" min="3.0" max="8.0"
+           step="0.2" value="5.0" />
 
     <div class="row">
       <button id="callBtn" class="call-btn" type="button">कॉल करें</button>
@@ -99,7 +119,9 @@
 
     <div class="tip">
       💡 दोनों डिवाइस पर <b>एक ही Call Code</b> डालें। दूसरा यूज़र जुड़ने पर कॉल अपने-आप कनेक्ट हो जाएगी।
-      माइक के लिए <b>HTTPS या localhost</b> ज़रूरी है। इको से बचने के लिए <b>हेडफोन</b> लगाएँ।
+      माइक के लिए <b>HTTPS या localhost</b> ज़रूरी है। इको से बचने के लिए <b>हेडफोन</b> लगाएँ।<br />
+      "सामने वाले की आवाज़" का बदलाव सिर्फ़ <b>आपके फ़ोन</b> पर होता है।
+      सामने वाले के फ़ोन पर <b>दोनों सेटिंग "असली आवाज़"</b> रखें, वरना आवाज़ दो बार बदलेगी। सेटिंग कॉल शुरू करने से पहले चुनें।
     </div>
   </div>
 
@@ -109,8 +131,12 @@
 
     /* ---------- DOM refs ---------- */
     const codeInput = document.getElementById("codeInput");
-    const pitchInput = document.getElementById("pitchInput");
-    const pitchText = document.getElementById("pitchText");
+    const outModeEl = document.getElementById("outMode");
+    const inModeEl = document.getElementById("inMode");
+    const girlInput = document.getElementById("girlInput");
+    const girlText = document.getElementById("girlText");
+    const boyInput = document.getElementById("boyInput");
+    const boyText = document.getElementById("boyText");
     const callBtn = document.getElementById("callBtn");
     const endBtn = document.getElementById("endBtn");
     const statusBox = document.getElementById("statusBox");
@@ -141,24 +167,47 @@
     let socket = null;
     let pc = null;
     let micStream = null;
-    let outStream = null;      /* बदली हुई (female) आवाज़ का stream */
+    let outStream = null;      /* बदली हुई आवाज़ का stream (जो सामने वाले को जाएगा) */
     let audioCtx = null;
-    let processor = null;
+    let processor = null;      /* आउटगोइंग pitch shifter */
+    let inSrc = null;          /* इनकमिंग आवाज़ का source node */
+    let inProc = null;         /* इनकमिंग pitch shifter */
+    let inComp = null;
     let pendingIce = [];
-    let pitchVal = parseFloat(pitchInput.value);
+    let girlVal = parseFloat(girlInput.value);
+    let boyVal = parseFloat(boyInput.value);
 
     /* ---------- UI helpers ---------- */
     function setStatus(msg) { statusBox.textContent = msg; }
     function setErr(msg) { errBox.textContent = msg || ""; }
 
-    pitchInput.addEventListener("input", () => {
-      pitchVal = parseFloat(pitchInput.value);
-      if (Number.isNaN(pitchVal)) pitchVal = 5.6;
-      pitchText.textContent = "+" + pitchVal.toFixed(1);
+    girlInput.addEventListener("input", () => {
+      girlVal = parseFloat(girlInput.value);
+      if (Number.isNaN(girlVal)) girlVal = 5.6;
+      girlText.textContent = "+" + girlVal.toFixed(1);
     });
 
+    boyInput.addEventListener("input", () => {
+      boyVal = parseFloat(boyInput.value);
+      if (Number.isNaN(boyVal)) boyVal = 5.0;
+      boyText.textContent = "-" + boyVal.toFixed(1);
+    });
+
+    /* mode -> semitones (लड़की = ऊपर, लड़का = नीचे, असली = 0) */
+    function semitonesFor(mode) {
+      if (mode === "girl") return girlVal;
+      if (mode === "boy") return -boyVal;
+      return 0;
+    }
+
+    function setControlsLocked(locked) {
+      codeInput.disabled = locked;
+      outModeEl.disabled = locked;
+      inModeEl.disabled = locked;
+    }
+
     /* ---------- Pitch shifter (two-tap crossfade delay line) ---------- */
-    function createPitchShifter(ctx) {
+    function createPitchShifter(ctx, getSemitones) {
       const BUF = 16384;
       const MASK = BUF - 1;
       const buf = new Float32Array(BUF);
@@ -177,7 +226,7 @@
         const input = event.inputBuffer.getChannelData(0);
         const output = event.outputBuffer.getChannelData(0);
         try {
-          const ratio = Math.pow(2, pitchVal / 12);
+          const ratio = Math.pow(2, getSemitones() / 12);
           const W = Math.min(Math.floor(ctx.sampleRate * 0.05), BUF / 2 - 4);
           const step = (1 - ratio) / W;
 
@@ -209,7 +258,7 @@
       return node;
     }
 
-    /* ---------- माइक + आवाज़ बदलने की पाइपलाइन ---------- */
+    /* ---------- माइक + आवाज़ बदलने की पाइपलाइन (आउटगोइंग) ---------- */
     async function startAudioPipeline() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error("इस ब्राउज़र में माइक सपोर्ट नहीं है। कृपया Chrome/Edge इस्तेमाल करें।");
@@ -243,7 +292,7 @@
 
       const ctx = audioCtx;
       const srcNode = ctx.createMediaStreamSource(micStream);
-      processor = createPitchShifter(ctx);
+      processor = createPitchShifter(ctx, () => semitonesFor(outModeEl.value));
 
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass";
@@ -267,10 +316,59 @@
       outStream = destNode.stream;
     }
 
+    /* ---------- इनकमिंग आवाज़ बदलना ---------- */
+    function stopIncomingProcessing() {
+      if (inProc) {
+        try { inProc.disconnect(); } catch (_e) {}
+        inProc.onaudioprocess = null;
+        inProc = null;
+      }
+      if (inSrc) {
+        try { inSrc.disconnect(); } catch (_e) {}
+        inSrc = null;
+      }
+      if (inComp) {
+        try { inComp.disconnect(); } catch (_e) {}
+        inComp = null;
+      }
+    }
+
+    function playRemote(stream) {
+      stopIncomingProcessing();
+      const mode = inModeEl.value;
+
+      if (mode === "orig" || !audioCtx) {
+        /* सीधी असली आवाज़ */
+        remoteAudio.muted = false;
+        remoteAudio.srcObject = stream;
+      } else {
+        /* आवाज़ WebAudio से बदलकर speaker में भेजो।
+           Chrome में remote stream को audio element से जोड़ना ज़रूरी है,
+           इसलिए element को mute रखते हैं और आवाज़ ctx.destination से आती है। */
+        remoteAudio.muted = true;
+        remoteAudio.srcObject = stream;
+
+        const ctx = audioCtx;
+        inSrc = ctx.createMediaStreamSource(stream);
+        inProc = createPitchShifter(ctx, () => semitonesFor(inModeEl.value));
+        inComp = ctx.createDynamicsCompressor();
+        inSrc.connect(inProc);
+        inProc.connect(inComp);
+        inComp.connect(ctx.destination);
+      }
+
+      const p = remoteAudio.play();
+      if (p && p.catch) {
+        p.catch(() => setErr("आवाज़ सुनने के लिए ऊपर के प्लेयर में ▶ दबाएँ।"));
+      }
+    }
+
     /* ---------- Peer connection ---------- */
     function closePeer() {
       pendingIce = [];
+      stopIncomingProcessing();
       remoteAudio.srcObject = null;
+      remoteAudio.muted = false;
       if (pc) {
         const old = pc;
         pc = null;
@@ -295,11 +393,7 @@
           const stream = (event.streams && event.streams[0])
             ? event.streams[0]
             : new MediaStream([event.track]);
-          remoteAudio.srcObject = stream;
-          const p = remoteAudio.play();
-          if (p && p.catch) {
-            p.catch(() => setErr("आवाज़ सुनने के लिए ऊपर के प्लेयर में ▶ दबाएँ।"));
-          }
+          playRemote(stream);
         } catch (err) {
           setErr("रिमोट ऑडियो सेट करने में एरर: " + err.message);
         }
@@ -316,7 +410,7 @@
         const state = peer.connectionState;
         if (state === "connected") {
           setErr("");
-          setStatus("✅ कॉल जुड़ गई! सामने वाले को लड़की की आवाज़ सुनाई दे रही है।");
+          setStatus("✅ कॉल जुड़ गई!");
         } else if (state === "failed") {
           setStatus("❌ कनेक्शन फेल हो गया। कृपया कॉल काटकर दोबारा कोशिश करें।");
         } else if (state === "disconnected") {
@@ -365,7 +459,7 @@
 
       callBtn.disabled = false;
       endBtn.disabled = true;
-      codeInput.disabled = false;
+      setControlsLocked(false);
     }
 
     /* ---------- Socket + signaling ---------- */
@@ -468,7 +562,7 @@
 
       callBtn.disabled = true;
       endBtn.disabled = false;
-      codeInput.disabled = true;
+      setControlsLocked(true);
 
       try {
         setStatus("माइक चालू किया जा रहा है...");
@@ -499,4 +593,4 @@
     });
   </script>
 </body>
-  </html>
+</html>
