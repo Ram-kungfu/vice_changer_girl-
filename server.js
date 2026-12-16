@@ -3,12 +3,26 @@
 const express = require("express");
 const http = require("http");
 const path = require("path");
+const twilio = require("twilio");
 const { Server } = require("socket.io");
 
 const app = express();
 app.disable("x-powered-by");
 const server = http.createServer(app);
-const twilio = require("twilio");
+
+const io = new Server(server, {
+  cors: { origin: "*", methods: ["GET", "POST"] },
+  pingTimeout: 30000,
+  pingInterval: 25000,
+  maxHttpBufferSize: 1e6
+});
+
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_ROOM_SIZE = 2;
+const MAX_CODE_LENGTH = 64;
+const CODE_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/* ---------- Twilio (असली नंबर पर कॉल) ---------- */
 app.use(express.urlencoded({ extended: false }));
 app.use("/twilio", express.static(
   path.join(__dirname, "node_modules/@twilio/voice-sdk/dist")
@@ -42,19 +56,6 @@ app.post("/voice", (req, res) => {
   }
   res.type("text/xml").send(vr.toString());
 });
-
-
-const io = new Server(server, {
-  cors: { origin: "*", methods: ["GET", "POST"] },
-  pingTimeout: 30000,
-  pingInterval: 25000,
-  maxHttpBufferSize: 1e6
-});
-
-const PORT = Number(process.env.PORT) || 3000;
-const MAX_ROOM_SIZE = 2;
-const MAX_CODE_LENGTH = 64;
-const CODE_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /* ---------- Static files ---------- */
 app.use(
