@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="hi"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shop Dialer</title>
+<style>
+body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:16px;max-width:440px;margin:auto}
+input,button{width:100%;padding:13px;border-radius:10px;border:0;font-size:16px;margin-bottom:10px}
+input{background:#1e293b;color:#fff;border:1px solid #475569}
+#call{background:#16a34a;color:#fff}#end{background:#dc2626;color:#fff}
+#st{padding:10px;background:#1e293b;border-radius:10px;font-size:14px}
+</style></head><body>
+<h3>📞 दुकान कॉल</h3>
+<input id="num" type="tel" placeholder="+919876543210">
+<label>Pitch: <b id="pt">5.6</b></label>
+<input id="pitch" type="range" min="3" max="8.5" step="0.2" value="5.6">
+<button id="call">कॉल करें</button>
+<button id="end" disabled>कॉल काटें</button>
+<div id="st">तैयार</div>
+<script src="/twilio/twilio.min.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let pitchVal=5.6, device=null, activeCall=null, ctx=null, mic=null, outStream=null, proc=null;
+const st=m=>$("st").textContent=m;
+$("pitch").oninput=e=>{pitchVal=parseFloat(e.target.value);$("pt").textContent=pitchVal.toFixed(1);};
+
+/* Twilio माइक माँगे तो बदली हुई आवाज़ वाला stream दें */
+const origGUM=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+navigator.mediaDevices.getUserMedia=async c=>
+  (c&&c.audio&&outStream)?outStream:origGUM(c);
+
+function pitchShifter(c){
+  const BUF=16384,MASK=BUF-1,buf=new Float32Array(BUF);
+  let w=0,phase=0;
+  const n=c.createScriptProcessor(2048,1,1);
+  const tap=p=>{const i=Math.floor(p),f=p-i;return buf[i&MASK]*(1-f)+buf[(i+1)&MASK]*f;};
+  n.onaudioprocess=e=>{
+    const inp=e.inputBuffer.getChannelData(0),out=e.outputBuffer.getChannelData(0);
+    const ratio=Math.pow(2,pitchVal/12);
+    const W=Math.min(Math.floor(c.sampleRate*0.05),BUF/2-4);
+    const step=(1-ratio)/W;
+    for(let i=0;i<inp.length;i++){
+      buf[w]=inp[i];
+      const p1=phase;let p2=phase+0.5;if(p2>=1)p2-=1;
+      const g1=Math.sin(Math.PI*p1),g2=Math.sin(Math.PI*p2);
+      out[i]=tap(w-(p1*W+1))*g1*g1+tap(w-(p2*W+1))*g2*g2;
+      phase+=step;if(phase>=1)phase-=1;if(phase<0)phase+=1;
+      w=(w+1)&MASK;
+    }
+  };
+  return n;
+}
+
+async function buildPipeline(){
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume();
+  mic=await origGUM({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  const src=ctx.createMediaStreamSource(mic);
+  proc=pitchShifter(ctx);
+  const hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=150;
+  const pk=ctx.createBiquadFilter();pk.type="peaking";pk.frequency.value=2800;pk.Q.value=0.9;pk.gain.value=3;
+  const comp=ctx.createDynamicsCompressor();
+  const dest=ctx.createMediaStreamDestination();
+  src.connect(proc);proc.connect(hp);hp.connect(pk);pk.connect(comp);comp.connect(dest);
+  outStream=dest.stream;
+}
+
+async function cleanup(){
+  outStream=null;
+  if(proc){try{proc.disconnect();}catch(_){}proc.onaudioprocess=null;proc=null;}
+  if(mic){mic.getTracks().forEach(t=>t.stop());mic=null;}
+  if(ctx){try{await ctx.close();}catch(_){}ctx=null;}
+  if(device){try{device.destroy();}catch(_){}device=null;}
+  activeCall=null;
+  $("call").disabled=false;$("end").disabled=true;
+}
+
+$("call").onclick=async()=>{
+  const to=$("num").value.trim().replace(/[\s-]/g,"");
+  if(!/^\+\d{8,15}$/.test(to)){st("नंबर +91 के साथ डालें");return;}
+  $("call").disabled=true;$("end").disabled=false;
+  try{
+    st("माइक तैयार हो रहा है...");
+    await buildPipeline();
+    const r=await fetch("/token");
+    const {token,error}=await r.json();
+    if(!token)throw new Error(error||"token नहीं मिला");
+    device=new Twilio.Device(token,{codecPreferences:["opus","pcmu"]});
+    st("कॉल मिलाई जा रही है...");
+    activeCall=await device.connect({params:{To:to}});
+    activeCall.on("accept",()=>st("✅ कॉल जुड़ गई"));
+    activeCall.on("disconnect",async()=>{await cleanup();st("कॉल खत्म");});
+    activeCall.on("cancel",async()=>{await cleanup();st("कॉल रद्द");});
+    activeCall.on("error",async e=>{await cleanup();st("एरर: "+e.message);});
+  }catch(e){await cleanup();st("एरर: "+e.message);}
+};
+$("end").onclick=async()=>{if(activeCall)activeCall.disconnect();await cleanup();st("कॉल खत्म");};
+</script></body></html>
