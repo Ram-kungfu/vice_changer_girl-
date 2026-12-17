@@ -116,6 +116,32 @@ app.get("/app-config", (_req, res) => {
   });
 });
 
+/* ---------- TURN सर्वर की जानकारी (कॉल जुड़ने के लिए) ---------- */
+let iceCache = { at: 0, servers: null };
+app.get("/ice-servers", async (_req, res) => {
+  try {
+    if (iceCache.servers && Date.now() - iceCache.at < 10 * 60 * 1000) {
+      return res.json({ iceServers: iceCache.servers });
+    }
+    const domain = process.env.METERED_DOMAIN;
+    const key = process.env.METERED_API_KEY;
+    if (!domain || !key) return res.json({ iceServers: null });
+
+    const r = await fetch(
+      `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(key)}`
+    );
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const servers = await r.json();
+    if (!Array.isArray(servers) || !servers.length) throw new Error("जवाब सही नहीं");
+
+    iceCache = { at: Date.now(), servers };
+    res.json({ iceServers: servers });
+  } catch (err) {
+    console.error("ice-servers error:", err.message);
+    res.json({ iceServers: null });
+  }
+});
+
 /* ---------- रजिस्टर: ID + पुश टोकन ---------- */
 app.post("/register", (req, res) => {
   const { id, pin, token, platform } = req.body || {};
