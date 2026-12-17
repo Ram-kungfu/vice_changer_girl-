@@ -25,19 +25,24 @@
       box-shadow: 0 20px 40px rgba(0,0,0,0.4);
     }
     h2 { margin: 0 0 6px; font-size: 20px; letter-spacing: 0.3px; }
+    h3 { margin: 0 0 12px; font-size: 15px; }
     .subtitle { color: #94a3b8; font-size: 12px; margin-bottom: 18px; }
+    .sect {
+      background: #0b1220; border: 1px solid #334155; border-radius: 12px;
+      padding: 14px; margin-bottom: 18px;
+    }
     label {
       display: block; font-size: 13px; margin-bottom: 6px; color: #cbd5e1;
       font-weight: 500;
     }
-    input[type="text"], select {
+    input[type="text"], input[type="password"], select {
       width: 100%; padding: 11px 13px; border-radius: 10px;
       border: 1px solid #475569; background: #0f172a; color: #fff;
       font-size: 15px; margin-bottom: 16px;
       outline: none; transition: border-color 0.2s;
     }
-    input[type="text"]:focus, select:focus { border-color: #38bdf8; }
-    input[type="text"]:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
+    input[type="text"]:focus, input[type="password"]:focus, select:focus { border-color: #38bdf8; }
+    input[type="text"]:disabled, input[type="password"]:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
     input[type="range"] {
       width: 100%; margin-bottom: 16px; accent-color: #38bdf8; cursor: pointer;
     }
@@ -50,12 +55,15 @@
     button:active:not(:disabled) { transform: scale(0.97); }
     .call-btn { background: #16a34a; color: #fff; }
     .end-btn { background: #dc2626; color: #fff; }
+    .avail-btn { background: #2563eb; color: #fff; width: 100%; margin-bottom: 8px; }
+    .ring-btn { background: #f59e0b; color: #111; width: 100%; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     .status {
       margin-top: 16px; padding: 11px 13px; border-radius: 10px;
       background: #0f172a; border-left: 4px solid #38bdf8;
       font-size: 13px; line-height: 1.5;
     }
+    .mini { font-size: 12px; color: #94a3b8; line-height: 1.5; margin-bottom: 14px; min-height: 16px; }
     .err {
       margin-top: 8px; color: #fca5a5; font-size: 12px;
       min-height: 16px; line-height: 1.4;
@@ -67,14 +75,59 @@
       background: #0b1220; border-radius: 8px;
       font-size: 11px; color: #94a3b8; line-height: 1.5;
     }
+    .dial-link { display: block; margin-top: 14px; text-align: center; color: #38bdf8; font-size: 13px; }
+
+    /* आने वाली कॉल की स्क्रीन */
+    #incoming {
+      position: fixed; inset: 0; z-index: 50; display: none;
+      flex-direction: column; align-items: center; justify-content: center;
+      background: rgba(2, 6, 23, 0.96); padding: 24px; text-align: center;
+    }
+    #incoming .who { font-size: 26px; font-weight: 700; margin: 8px 0 4px; }
+    #incoming .lbl { color: #94a3b8; font-size: 14px; margin-bottom: 36px; }
+    #incoming .big { font-size: 56px; margin-bottom: 8px; }
+    #incoming .btns { display: flex; gap: 18px; width: 100%; max-width: 320px; }
+    #incoming button { padding: 18px; font-size: 16px; }
   </style>
 </head>
 <body>
+  <div id="incoming">
+    <div class="big">📞</div>
+    <div class="who" id="incFrom">कोई</div>
+    <div class="lbl">कॉल कर रहे हैं...</div>
+    <div class="btns">
+      <button id="declineBtn" class="end-btn" type="button">काटें</button>
+      <button id="acceptBtn" class="call-btn" type="button">उठाएँ</button>
+    </div>
+  </div>
+
   <div class="box">
     <h2>🎙️ Female Voice Call</h2>
     <div class="subtitle">आवाज़ बदलकर फ्री कॉल (API Key नहीं चाहिए)</div>
 
-    <label for="codeInput">Call Code</label>
+    <!-- कॉल आने की सूचना -->
+    <div class="sect">
+      <h3>📲 कॉल की सूचना (ID से रिंग)</h3>
+
+      <label for="myId">मेरी ID</label>
+      <input id="myId" type="text" placeholder="जैसे ramesh" maxlength="32"
+             autocomplete="off" spellcheck="false" />
+
+      <div id="pinWrap" style="display:none">
+        <label for="pinInput">PIN</label>
+        <input id="pinInput" type="password" autocomplete="off" />
+      </div>
+
+      <button id="availBtn" class="avail-btn" type="button">उपलब्ध रहें</button>
+      <div id="availStatus" class="mini">कॉल की सूचना पाने के लिए एक बार "उपलब्ध रहें" दबाएँ।</div>
+
+      <label for="toId">किसे कॉल करना है (उसकी ID)</label>
+      <input id="toId" type="text" placeholder="जैसे ravi" maxlength="32"
+             autocomplete="off" spellcheck="false" />
+      <button id="ringBtn" class="ring-btn" type="button">📞 रिंग करें</button>
+    </div>
+
+    <label for="codeInput">Call Code (हाथ से कॉल के लिए)</label>
     <input id="codeInput" type="text" value="call-123"
            maxlength="64" autocomplete="off" spellcheck="false"
            pattern="[a-zA-Z0-9_-]+" />
@@ -121,10 +174,15 @@
       💡 दोनों डिवाइस पर <b>एक ही Call Code</b> डालें। दूसरा यूज़र जुड़ने पर कॉल अपने-आप कनेक्ट हो जाएगी।
       माइक के लिए <b>HTTPS या localhost</b> ज़रूरी है। इको से बचने के लिए <b>हेडफोन</b> लगाएँ।<br />
       "सामने वाले की आवाज़" का बदलाव सिर्फ़ <b>आपके फ़ोन</b> पर होता है।
-      सामने वाले के फ़ोन पर <b>दोनों सेटिंग "असली आवाज़"</b> रखें, वरना आवाज़ दो बार बदलेगी। सेटिंग कॉल शुरू करने से पहले चुनें।
+      सामने वाले के फ़ोन पर <b>दोनों सेटिंग "असली आवाज़"</b> रखें, वरना आवाज़ दो बार बदलेगी। सेटिंग कॉल शुरू करने से पहले चुनें।<br />
+      रिंग के लिए सामने वाले ने भी अपनी ID से "उपलब्ध रहें" दबाया होना चाहिए।
     </div>
+
+    <a class="dial-link" href="/dialer.html">📞 असली मोबाइल नंबर पर कॉल (Twilio)</a>
   </div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script>
     "use strict";
@@ -142,6 +200,19 @@
     const statusBox = document.getElementById("statusBox");
     const errBox = document.getElementById("errBox");
     const remoteAudio = document.getElementById("remoteAudio");
+
+    const myIdEl = document.getElementById("myId");
+    const toIdEl = document.getElementById("toId");
+    const pinWrap = document.getElementById("pinWrap");
+    const pinInput = document.getElementById("pinInput");
+    const availBtn = document.getElementById("availBtn");
+    const availStatus = document.getElementById("availStatus");
+    const ringBtn = document.getElementById("ringBtn");
+
+    const incBox = document.getElementById("incoming");
+    const incFrom = document.getElementById("incFrom");
+    const acceptBtn = document.getElementById("acceptBtn");
+    const declineBtn = document.getElementById("declineBtn");
 
     /* ---------- ICE configuration ---------- */
     /* नोट: openrelay फ्री TURN है, कभी-कभी बंद/धीमा हो सकता है।
@@ -163,6 +234,17 @@
       iceCandidatePoolSize: 4
     };
 
+    /* ---------- Constants / helpers ---------- */
+    const CODE_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+    const ID_RE = /^[a-zA-Z0-9_-]{2,32}$/;
+    const isNative = !!(window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === "function" &&
+      window.Capacitor.isNativePlatform());
+
+    function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (_e) { return ""; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_e) {} }
+    function getPin() { return pinInput.value || lsGet("vc_pin"); }
+
     /* ---------- State ---------- */
     let socket = null;
     let pc = null;
@@ -176,6 +258,18 @@
     let pendingIce = [];
     let girlVal = parseFloat(girlInput.value);
     let boyVal = parseFloat(boyInput.value);
+
+    let callActive = false;
+    let presence = null;       /* "उपलब्ध" रहने वाला अलग socket */
+    let appCfg = null;
+    let ringTimer = null;
+    let ringingTo = null;
+    let incoming = null;
+    let incTimer = null;
+    let ringCtx = null;
+    let ringInterval = null;
+    let webMsgBound = false;
+    let nativeBound = false;
 
     /* ---------- UI helpers ---------- */
     function setStatus(msg) { statusBox.textContent = msg; }
@@ -204,6 +298,11 @@
       codeInput.disabled = locked;
       outModeEl.disabled = locked;
       inModeEl.disabled = locked;
+    }
+
+    function clearRing() {
+      if (ringTimer) { clearTimeout(ringTimer); ringTimer = null; }
+      ringingTo = null;
     }
 
     /* ---------- Pitch shifter (two-tap crossfade delay line) ---------- */
@@ -298,19 +397,19 @@
       hp.type = "highpass";
       hp.frequency.value = 150;
 
-      const presence = ctx.createBiquadFilter();
-      presence.type = "peaking";
-      presence.frequency.value = 2800;
-      presence.Q.value = 0.9;
-      presence.gain.value = 3;
+      const presenceEq = ctx.createBiquadFilter();
+      presenceEq.type = "peaking";
+      presenceEq.frequency.value = 2800;
+      presenceEq.Q.value = 0.9;
+      presenceEq.gain.value = 3;
 
       const comp = ctx.createDynamicsCompressor();
       const destNode = ctx.createMediaStreamDestination();
 
       srcNode.connect(processor);
       processor.connect(hp);
-      hp.connect(presence);
-      presence.connect(comp);
+      hp.connect(presenceEq);
+      presenceEq.connect(comp);
       comp.connect(destNode);
 
       outStream = destNode.stream;
@@ -434,6 +533,7 @@
 
     /* ---------- Cleanup everything ---------- */
     async function cleanup() {
+      clearRing();
       closePeer();
 
       if (socket) {
@@ -457,7 +557,9 @@
         try { await ctx.close(); } catch (_e) {}
       }
 
+      callActive = false;
       callBtn.disabled = false;
+      ringBtn.disabled = false;
       endBtn.disabled = true;
       setControlsLocked(false);
     }
@@ -483,13 +585,23 @@
         setStatus("कॉल शुरू नहीं हो पाई।");
       });
 
-      s.on("joined-call", ({ users }) => {
+      s.on("call-declined", async () => {
+        await cleanup();
+        setStatus("❌ सामने वाले ने कॉल काट दी।");
+      });
+
+      s.on("joined-call", ({ users: count }) => {
         setErr("");
-        setStatus(`रूम "${code}" में जुड़े (${users}/2)। दूसरे के जुड़ने का इंतज़ार...`);
+        if (ringingTo) {
+          setStatus(`📞 ${ringingTo} को रिंग हो रही है...`);
+        } else {
+          setStatus(`रूम "${code}" में जुड़े (${count}/2)। दूसरे के जुड़ने का इंतज़ार...`);
+        }
       });
 
       s.on("user-joined", async () => {
         try {
+          clearRing();
           setStatus("दूसरा यूज़र जुड़ गया, कनेक्शन बनाया जा रहा है...");
           const peer = createPeer();
           const offer = await peer.createOffer();
@@ -542,25 +654,27 @@
       });
     }
 
-    /* ---------- Start call ---------- */
-    callBtn.addEventListener("click", async () => {
+    /* ---------- कॉल शुरू करना (हाथ के कोड से या रिंग से) ---------- */
+    async function startCall(code) {
       setErr("");
-      const code = codeInput.value.trim();
+      if (callActive) return false;
 
       if (!code) {
         setErr("कृपया Call Code डालें।");
-        return;
+        return false;
       }
-      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(code)) {
+      if (!CODE_RE.test(code)) {
         setErr("Call Code में सिर्फ अक्षर, अंक, - और _ हो सकते हैं।");
-        return;
+        return false;
       }
       if (typeof io !== "function") {
         setErr("socket.io लोड नहीं हुआ। सर्वर चालू है या नहीं जाँचें।");
-        return;
+        return false;
       }
 
+      callActive = true;
       callBtn.disabled = true;
+      ringBtn.disabled = true;
       endBtn.disabled = false;
       setControlsLocked(true);
 
@@ -569,11 +683,17 @@
         await startAudioPipeline();
         setStatus("कॉल मिलाई जा रही है...");
         connectSocket(code);
+        return true;
       } catch (err) {
         await cleanup();
         setErr("कॉल शुरू करने में एरर: " + err.message);
         setStatus("कॉल शुरू नहीं हो पाई।");
+        return false;
       }
+    }
+
+    callBtn.addEventListener("click", () => {
+      startCall(codeInput.value.trim());
     });
 
     /* ---------- End call ---------- */
@@ -583,10 +703,351 @@
       setStatus("कॉल समाप्त हो गई।");
     });
 
+    /* ---------- रिंग करना ---------- */
+    ringBtn.addEventListener("click", async () => {
+      setErr("");
+      const to = toIdEl.value.trim();
+      const me = myIdEl.value.trim() || "कोई";
+
+      if (!ID_RE.test(to)) {
+        setErr("सामने वाले की सही ID डालें (2-32 अक्षर/अंक, - और _)।");
+        return;
+      }
+
+      const code = "r-" + Math.random().toString(36).slice(2, 10) +
+        Date.now().toString(36).slice(-4);
+      codeInput.value = code;
+      ringingTo = to;
+
+      const ok = await startCall(code);
+      if (!ok) { clearRing(); return; }
+
+      try {
+        setStatus(`📞 ${to} को रिंग किया जा रहा है...`);
+        const r = await fetch("/ring", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to, code, from: me, pin: getPin() })
+        });
+        const j = await r.json().catch(() => ({}));
+
+        if (!r.ok || !j.ok) {
+          await cleanup();
+          setErr(j.error || "रिंग नहीं हो पाई।");
+          setStatus("कॉल शुरू नहीं हो पाई।");
+          return;
+        }
+        if (!j.known) {
+          await cleanup();
+          setStatus("यह ID अभी उपलब्ध नहीं है। सामने वाला ऐप/लिंक खोलकर अपनी ID से \"उपलब्ध रहें\" दबाए।");
+          return;
+        }
+
+        setStatus(`📞 ${to} को रिंग हो रही है...`);
+        ringTimer = setTimeout(async () => {
+          ringTimer = null;
+          await cleanup();
+          setStatus("⏱️ जवाब नहीं मिला।");
+        }, 45000);
+      } catch (err) {
+        await cleanup();
+        setErr("रिंग में एरर: " + err.message);
+        setStatus("कॉल शुरू नहीं हो पाई।");
+      }
+    });
+
+    /* ---------- आने वाली कॉल की स्क्रीन + रिंगटोन ---------- */
+    function stopRingtone() {
+      if (ringInterval) { clearInterval(ringInterval); ringInterval = null; }
+      if (ringCtx) {
+        const c = ringCtx;
+        ringCtx = null;
+        try { c.close(); } catch (_e) {}
+      }
+      try { if (navigator.vibrate) navigator.vibrate(0); } catch (_e) {}
+    }
+
+    function startRingtone() {
+      stopRingtone();
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          ringCtx = new AC();
+          if (ringCtx.resume) ringCtx.resume().catch(() => {});
+          const beep = () => {
+            if (!ringCtx) return;
+            const o = ringCtx.createOscillator();
+            const g = ringCtx.createGain();
+            o.type = "sine";
+            o.frequency.value = 480;
+            g.gain.value = 0.2;
+            o.connect(g);
+            g.connect(ringCtx.destination);
+            o.start();
+            o.stop(ringCtx.currentTime + 0.7);
+          };
+          beep();
+          ringInterval = setInterval(beep, 1600);
+        }
+      } catch (_e) {}
+      try { if (navigator.vibrate) navigator.vibrate([600, 300, 600, 300, 600]); } catch (_e) {}
+    }
+
+    function hideIncoming() {
+      incoming = null;
+      clearTimeout(incTimer);
+      incBox.style.display = "none";
+      stopRingtone();
+    }
+
+    function showIncoming(d) {
+      if (!d || !d.code) return;
+      const code = String(d.code);
+      if (!CODE_RE.test(code)) return;
+
+      const ts = Number(d.ts) || 0;
+      if (ts && Date.now() - ts > 90000) {
+        setStatus("यह कॉल पुरानी हो चुकी है।");
+        return;
+      }
+      if (callActive) {
+        setStatus("आपकी कॉल चल रही है, नई कॉल को अनदेखा किया।");
+        return;
+      }
+      if (incoming && incoming.code === code) return;
+
+      incoming = { code, from: String(d.from || "कोई").slice(0, 32) };
+      incFrom.textContent = incoming.from;
+      incBox.style.display = "flex";
+      startRingtone();
+      clearTimeout(incTimer);
+      incTimer = setTimeout(hideIncoming, 45000);
+    }
+
+    acceptBtn.addEventListener("click", async () => {
+      const inc = incoming;
+      hideIncoming();
+      if (!inc) return;
+      codeInput.value = inc.code;
+      await startCall(inc.code);
+    });
+
+    declineBtn.addEventListener("click", async () => {
+      const inc = incoming;
+      hideIncoming();
+      if (!inc) return;
+      try {
+        await fetch("/decline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: inc.code })
+        });
+      } catch (_e) {}
+    });
+
+    /* ---------- "उपलब्ध रहें": ID + पुश सूचना ---------- */
+    function startPresence(id) {
+      if (presence) {
+        try { presence.removeAllListeners(); presence.disconnect(); } catch (_e) {}
+        presence = null;
+      }
+      if (typeof io !== "function") return;
+
+      const s = io({ transports: ["websocket", "polling"] });
+      presence = s;
+      s.on("connect", () => s.emit("register-user", { id, pin: getPin() }));
+      s.on("register-error", (m) => { availStatus.textContent = "❌ " + (m || "रजिस्टर नहीं हुआ"); });
+      s.on("incoming-call", (d) => showIncoming(d));
+    }
+
+    function withTimeout(promise, ms, msg) {
+      return Promise.race([
+        promise,
+        new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))
+      ]);
+    }
+
+    /* APK (Capacitor) का पुश */
+    function bindNativePush() {
+      if (!isNative || nativeBound) return;
+      const PN = window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+      if (!PN) return;
+      nativeBound = true;
+      try {
+        PN.createChannel({
+          id: "calls",
+          name: "कॉल",
+          description: "आने वाली कॉल की सूचना",
+          importance: 5,
+          visibility: 1,
+          vibration: true
+        });
+      } catch (_e) {}
+      PN.addListener("pushNotificationReceived", (n) => showIncoming(n && n.data));
+      PN.addListener("pushNotificationActionPerformed", (a) =>
+        showIncoming(a && a.notification && a.notification.data));
+    }
+
+    async function getNativeToken() {
+      const PN = window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+      if (!PN) throw new Error("पुश प्लगइन नहीं मिला");
+      bindNativePush();
+      const perm = await PN.requestPermissions();
+      if (perm.receive !== "granted") throw new Error("सूचना की अनुमति नहीं मिली");
+
+      const tokenPromise = new Promise((resolve, reject) => {
+        PN.addListener("registration", (t) => resolve(t.value));
+        PN.addListener("registrationError", (e) =>
+          reject(new Error((e && e.error) || "पुश रजिस्टर नहीं हुआ")));
+      });
+      await PN.register();
+      return withTimeout(tokenPromise, 15000, "टोकन मिलने में देर हुई");
+    }
+
+    /* ब्राउज़र/लिंक का पुश */
+    async function getWebToken(auto) {
+      const cfg = appCfg;
+      if (!cfg || !cfg.firebase || !cfg.vapidKey) {
+        throw new Error("सर्वर पर Firebase वेब सेटिंग नहीं है");
+      }
+      if (!window.firebase || !("serviceWorker" in navigator) || !("Notification" in window)) {
+        throw new Error("यह ब्राउज़र पुश सूचना सपोर्ट नहीं करता");
+      }
+      const supported = await firebase.messaging.isSupported();
+      if (supported === false) throw new Error("यह ब्राउज़र पुश सूचना सपोर्ट नहीं करता");
+
+      if (Notification.permission === "denied") {
+        throw new Error("सूचना की अनुमति बंद है (ब्राउज़र सेटिंग में खोलें)");
+      }
+      if (Notification.permission !== "granted") {
+        if (auto) throw new Error("अनुमति के लिए \"उपलब्ध रहें\" दबाएँ");
+        const p = await Notification.requestPermission();
+        if (p !== "granted") throw new Error("सूचना की अनुमति नहीं मिली");
+      }
+
+      const reg = await navigator.serviceWorker.register(
+        "/firebase-messaging-sw.js?cfg=" + encodeURIComponent(JSON.stringify(cfg.firebase))
+      );
+      await navigator.serviceWorker.ready;
+
+      if (!firebase.apps.length) firebase.initializeApp(cfg.firebase);
+      const messaging = firebase.messaging();
+      if (!webMsgBound) {
+        messaging.onMessage((payload) => showIncoming(payload && payload.data));
+        webMsgBound = true;
+      }
+      const t = await messaging.getToken({
+        vapidKey: cfg.vapidKey,
+        serviceWorkerRegistration: reg
+      });
+      if (!t) throw new Error("टोकन नहीं मिला");
+      return t;
+    }
+
+    async function becomeAvailable(auto) {
+      const id = myIdEl.value.trim();
+      if (!ID_RE.test(id)) {
+        availStatus.textContent = "सही ID डालें (2-32 अक्षर/अंक, - और _)।";
+        return;
+      }
+      lsSet("vc_id", id);
+      lsSet("vc_pin", pinInput.value);
+      lsSet("vc_avail", "1");
+
+      availBtn.disabled = true;
+      availStatus.textContent = "चालू किया जा रहा है...";
+      startPresence(id);
+
+      let token = null;
+      let note = "";
+      try {
+        token = isNative ? await getNativeToken() : await getWebToken(auto);
+      } catch (err) {
+        note = " (बंद होने पर सूचना नहीं आएगी: " + err.message + ")";
+      }
+
+      try {
+        const r = await fetch("/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id,
+            pin: getPin(),
+            token,
+            platform: isNative ? "android" : "web"
+          })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.error || "रजिस्टर नहीं हुआ");
+
+        if (token && j.push) {
+          availStatus.textContent =
+            `✅ उपलब्ध — ID: ${id}। ऐप बंद होने पर भी कॉल की सूचना आएगी।`;
+        } else if (token && !j.push) {
+          availStatus.textContent =
+            `✅ उपलब्ध — ID: ${id}। (सर्वर पर Firebase चालू नहीं, सूचना के लिए पेज/ऐप खुला रखें)`;
+        } else {
+          availStatus.textContent =
+            `✅ उपलब्ध — ID: ${id}। पेज/ऐप खुला रहने पर रिंग आएगी.${note}`;
+        }
+      } catch (err) {
+        availStatus.textContent = "❌ " + err.message;
+      }
+      availBtn.disabled = false;
+    }
+
+    availBtn.addEventListener("click", () => becomeAvailable(false));
+
+    /* ---------- लिंक से कोड और सेटिंग पढ़ना ---------- */
+    function applyLinkParams() {
+      const p = new URLSearchParams(location.search);
+
+      const c = p.get("code");
+      if (c && CODE_RE.test(c)) codeInput.value = c;
+
+      const modes = ["girl", "boy", "orig"];
+      const o = p.get("out");
+      const i = p.get("in");
+      if (modes.includes(o)) outModeEl.value = o;
+      if (modes.includes(i)) inModeEl.value = i;
+
+      const id = p.get("id");
+      if (id && ID_RE.test(id)) myIdEl.value = id;
+      const to = p.get("to");
+      if (to && ID_RE.test(to)) toIdEl.value = to;
+
+      /* सूचना पर टैप करके आए हों तो उठाने वाली स्क्रीन दिखाओ */
+      const ring = p.get("ring");
+      if (ring) {
+        try { history.replaceState(null, "", location.pathname); } catch (_e) {}
+        showIncoming({ code: ring, from: p.get("from"), ts: p.get("ts") });
+      }
+    }
+
+    /* ---------- शुरुआत ---------- */
+    (async function init() {
+      myIdEl.value = lsGet("vc_id");
+      pinInput.value = lsGet("vc_pin");
+      applyLinkParams();
+      bindNativePush();
+
+      try {
+        const r = await fetch("/app-config");
+        appCfg = await r.json();
+        if (appCfg && appCfg.pinRequired) pinWrap.style.display = "block";
+      } catch (_e) { appCfg = null; }
+
+      /* पहले "उपलब्ध रहें" दबाया था तो अपने-आप फिर चालू करो */
+      if (lsGet("vc_avail") === "1" && ID_RE.test(myIdEl.value.trim())) {
+        becomeAvailable(true);
+      }
+    })();
+
     /* ---------- Cleanup on tab close ---------- */
     window.addEventListener("beforeunload", () => {
       try {
         if (socket) socket.disconnect();
+        if (presence) presence.disconnect();
         if (micStream) micStream.getTracks().forEach((t) => t.stop());
         if (pc) pc.close();
       } catch (_e) { /* ignore */ }
