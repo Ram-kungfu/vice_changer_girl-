@@ -3,11 +3,13 @@
 const express = require("express");
 const http = require("http");
 const path = require("path");
+const fs = require("fs");
 const twilio = require("twilio");
 const { Server } = require("socket.io");
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 
 const io = new Server(server, {
@@ -21,9 +23,49 @@ const PORT = Number(process.env.PORT) || 3000;
 const MAX_ROOM_SIZE = 2;
 const MAX_CODE_LENGTH = 64;
 const CODE_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const ID_PATTERN = /^[a-zA-Z0-9_-]{2,32}$/;
+const APP_PIN = process.env.APP_PIN || "";
+
+function pinOk(p) {
+  return !APP_PIN || String(p || "") === APP_PIN;
+}
+
+/* ---------- Body parsers ---------- */
+app.use(express.urlencoded({ extended: false }));
+app.use(express.json({ limit: "10kb" }));
+
+/* ---------- Firebase (पुश सूचना) ---------- */
+let fcm = null;
+try {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (raw) {
+    const admin = require("firebase-admin");
+    admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
+    fcm = admin.messaging();
+    console.log("✅ Firebase push चालू");
+  } else {
+    console.log("ℹ️ FIREBASE_SERVICE_ACCOUNT नहीं मिला, पुश सूचना बंद है");
+  }
+} catch (err) {
+  console.error("Firebase शुरू नहीं हुआ:", err.message);
+  fcm = null;
+}
+
+/* ---------- Users (ID -> push tokens) ---------- */
+const USERS_FILE = path.join(__dirname, "users.json");
+let users = {};
+try {
+  users = JSON.parse(fs.readFileSync(USERS_FILE, "utf8")) || {};
+} catch (_e) {
+  users = {};
+}
+function saveUsers() {
+  try {
+    fs.writeFileSync(USERS_FILE, JSON.stringify(users));
+  } catch (_e) { /* ignore */ }
+}
 
 /* ---------- Twilio (असली नंबर पर कॉल) ---------- */
-app.use(express.urlencoded({ extended: false }));
 app.use("/twilio", express.static(
   path.join(__dirname, "node_modules/@twilio/voice-sdk/dist")
 ));
@@ -57,6 +99,161 @@ app.post("/voice", (req, res) => {
   res.type("text/xml").send(vr.toString());
 });
 
+/* ---------- ऐप सेटिंग (Firebase web config) ---------- */
+app.get("/app-config", (_req, res) => {
+  let firebaseCfg = null;
+  try {
+    if (process.env.FIREBASE_WEB_CONFIG) {
+      firebaseCfg = JSON.parse(process.env.FIREBASE_WEB_CONFIG);
+    }
+  } catch (_e) {
+    firebaseCfg = null;
+  }
+  res.json({
+    firebase: firebaseCfg,
+    vapidKey: process.env.FIREBASE_VAPID_KEY || null,
+    pinRequired: !!APP_PIN
+  });
+});
+
+/* ---------- रजिस्टर: ID + पुश टोकन ---------- */
+app.post("/register", (req, res) => {
+  const { id, pin, token, platform } = req.body || {};
+  if (!pinOk(pin)) {
+    return res.status(401).json({ ok: false, error: "PIN ग़लत है" });
+  }
+  const uid = String(id || "").trim();
+  if (!ID_PATTERN.test(uid)) {
+    return res.status(400).json({ ok: false, error: "ID सही नहीं है" });
+  }
+  if (typeof token === "string" && token.length > 10 && token.length < 4096) {
+    /* यही टोकन किसी और ID पर हो तो वहाँ से हटाओ */
+    for (const k of Object.keys(users)) {
+      users[k] = users[k].filter((t) => t.token !== token);
+      if (!users[k].length) delete users[k];
+    }
+    const list = users[uid] || [];
+    list.push({
+      token,
+      platform: String(platform || "web").slice(0, 10),
+      ts: Date.now()
+    });
+    users[uid] = list.slice(-5);
+    saveUsers();
+  }
+  res.json({ ok: true, push: !!fcm });
+});
+
+/* ---------- रिंग: सामने वाले को कॉल की सूचना ---------- */
+app.post("/ring", async (req, res) => {
+  try {
+    const { to, code, from, pin } = req.body || {};
+    if (!pinOk(pin)) {
+      return res.status(401).json({ ok: false, error: "PIN ग़लत है" });
+    }
+    const target = String(to || "").trim();
+    const callCode = sanitizeCode(code);
+    if (!ID_PATTERN.test(target) || !callCode) {
+      return res.status(400).json({ ok: false, error: "ID या कोड सही नहीं है" });
+    }
+    const fromName = String(from || "कोई").slice(0, 32);
+    const ts = Date.now();
+
+    /* 1) पेज/ऐप खुला है तो सीधे socket से */
+    const room = io.sockets.adapter.rooms.get("user:" + target);
+    const online = !!(room && room.size > 0);
+    if (online) {
+      io.to("user:" + target).emit("incoming-call", {
+        code: callCode,
+        from: fromName,
+        ts
+      });
+    }
+
+    /* 2) ऐप बंद है तो Firebase पुश से */
+    const list = users[target] || [];
+    let pushSent = 0;
+    if (fcm && list.length) {
+      const base =
+        process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`;
+      const link =
+        `${base}/?ring=${encodeURIComponent(callCode)}` +
+        `&from=${encodeURIComponent(fromName)}&ts=${ts}`;
+
+      let removed = false;
+      await Promise.all(
+        list.map(async (t) => {
+          try {
+            await fcm.send({
+              token: t.token,
+              data: {
+                type: "call",
+                code: callCode,
+                from: fromName,
+                ts: String(ts)
+              },
+              notification: {
+                title: "📞 कॉल आ रही है",
+                body: `${fromName} आपको कॉल कर रहे हैं`
+              },
+              android: {
+                priority: "high",
+                ttl: 45000,
+                notification: {
+                  channelId: "calls",
+                  sound: "default",
+                  priority: "max",
+                  defaultVibrateTimings: true
+                }
+              },
+              webpush: {
+                headers: { Urgency: "high", TTL: "45" },
+                fcmOptions: { link }
+              }
+            });
+            pushSent++;
+          } catch (err) {
+            const c = err && err.code;
+            if (
+              c === "messaging/registration-token-not-registered" ||
+              c === "messaging/invalid-registration-token" ||
+              c === "messaging/invalid-argument"
+            ) {
+              users[target] = (users[target] || []).filter(
+                (x) => x.token !== t.token
+              );
+              removed = true;
+            } else {
+              console.error("FCM error:", err.message);
+            }
+          }
+        })
+      );
+      if (removed) {
+        if (!users[target].length) delete users[target];
+        saveUsers();
+      }
+    }
+
+    res.json({
+      ok: true,
+      online,
+      push: pushSent,
+      known: online || list.length > 0
+    });
+  } catch (err) {
+    console.error("ring error:", err);
+    res.status(500).json({ ok: false, error: "रिंग में एरर" });
+  }
+});
+
+/* ---------- कॉल काटना (सामने वाला मना करे) ---------- */
+app.post("/decline", (req, res) => {
+  const code = sanitizeCode((req.body || {}).code);
+  if (code) io.to(code).emit("call-declined");
+  res.json({ ok: true });
+});
+
 /* ---------- Static files ---------- */
 app.use(
   express.static(path.join(__dirname, "public"), {
@@ -67,7 +264,7 @@ app.use(
 
 /* ---------- Health endpoint ---------- */
 app.get("/health", (_req, res) => {
-  res.status(200).json({ ok: true, uptime: process.uptime() });
+  res.status(200).json({ ok: true, uptime: process.uptime(), push: !!fcm });
 });
 
 /* ---------- Root fallback ---------- */
@@ -103,6 +300,24 @@ function getRoomSize(room) {
 /* ---------- Socket.IO signaling ---------- */
 io.on("connection", (socket) => {
   let joinedRoom = null;
+
+  /* उपलब्ध यूज़र: अपनी ID के कमरे में जुड़ो (कॉल की सूचना पाने के लिए) */
+  socket.on("register-user", (data) => {
+    try {
+      if (!data || !pinOk(data.pin)) {
+        socket.emit("register-error", "PIN ग़लत है");
+        return;
+      }
+      const uid = String(data.id || "").trim();
+      if (!ID_PATTERN.test(uid)) return;
+      if (socket.data.userId) socket.leave("user:" + socket.data.userId);
+      socket.data.userId = uid;
+      socket.join("user:" + uid);
+      socket.emit("registered", { id: uid });
+    } catch (err) {
+      console.error("register-user error:", err);
+    }
+  });
 
   socket.on("join-call", (rawCode) => {
     try {
