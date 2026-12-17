@@ -217,7 +217,7 @@
     /* ---------- ICE configuration ---------- */
     /* नोट: openrelay फ्री TURN है, कभी-कभी बंद/धीमा हो सकता है।
        पक्की कॉलिंग के लिए अपना coturn सर्वर लगाएँ। */
-    const rtcConfig = {
+    let rtcConfig = {
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" },
@@ -233,6 +233,16 @@
       ],
       iceCandidatePoolSize: 4
     };
+
+        async function loadIceServers() {
+      try {
+        const r = await fetch("/ice-servers");
+        const j = await r.json();
+        if (j && Array.isArray(j.iceServers) && j.iceServers.length) {
+          rtcConfig = { iceServers: j.iceServers, iceCandidatePoolSize: 4 };
+        }
+      } catch (_e) { /* पुरानी सेटिंग ही चलेगी */ }
+        }
 
     /* ---------- Constants / helpers ---------- */
     const CODE_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -681,6 +691,7 @@
       try {
         setStatus("माइक चालू किया जा रहा है...");
         await startAudioPipeline();
+        await loadIceServers();
         setStatus("कॉल मिलाई जा रही है...");
         connectSocket(code);
         return true;
