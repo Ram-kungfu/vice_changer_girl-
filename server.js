@@ -119,26 +119,47 @@ app.get("/app-config", (_req, res) => {
 /* ---------- TURN सर्वर की जानकारी (कॉल जुड़ने के लिए) ---------- */
 let iceCache = { at: 0, servers: null };
 app.get("/ice-servers", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     if (iceCache.servers && Date.now() - iceCache.at < 10 * 60 * 1000) {
-      return res.json({ iceServers: iceCache.servers });
+      return res.json({ iceServers: iceCache.servers, reason: "cache" });
     }
-    const domain = process.env.METERED_DOMAIN;
-    const key = process.env.METERED_API_KEY;
-    if (!domain || !key) return res.json({ iceServers: null });
+    const clean = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "");
+    const domain = clean(process.env.METERED_DOMAIN)
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/.*$/, "");
+    const key = clean(process.env.METERED_API_KEY);
+    if (!domain || !key) {
+      return res.json({
+        iceServers: null,
+        reason: "Render में METERED_DOMAIN / METERED_API_KEY नहीं मिला"
+      });
+    }
 
-    const r = await fetch(
-      `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(key)}`
-    );
-    if (!r.ok) throw new Error("HTTP " + r.status);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    let r;
+    try {
+      r = await fetch(
+        `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(key)}`,
+        { signal: ctrl.signal }
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!r.ok) {
+      throw new Error(`Metered ने HTTP ${r.status} दिया (domain या API key जाँचें)`);
+    }
     const servers = await r.json();
-    if (!Array.isArray(servers) || !servers.length) throw new Error("जवाब सही नहीं");
+    if (!Array.isArray(servers) || !servers.length) {
+      throw new Error("Metered का जवाब सही नहीं");
+    }
 
     iceCache = { at: Date.now(), servers };
-    res.json({ iceServers: servers });
+    res.json({ iceServers: servers, reason: "ok" });
   } catch (err) {
     console.error("ice-servers error:", err.message);
-    res.json({ iceServers: null });
+    res.json({ iceServers: null, reason: err.message });
   }
 });
 
