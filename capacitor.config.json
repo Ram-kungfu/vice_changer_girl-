@@ -3,7 +3,12 @@
   "appName": "Shop Dialer",
   "webDir": "public",
   "server": {
-    "url": "https://आपका-render-लिंक/dialer.html",
+    "url": "https://आपका-render-लिंक/",
     "cleartext": false
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
   }
 }
