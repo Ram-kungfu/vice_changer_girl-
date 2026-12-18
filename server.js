@@ -121,10 +121,29 @@ let iceCache = { at: 0, servers: null };
 app.get("/ice-servers", async (_req, res) => {
   res.set("Cache-Control", "no-store");
   try {
+    const clean = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "");
+
+    /* तरीका 1: सीधा username + credential (Metered की नई स्क्रीन वाला) */
+    const user = clean(process.env.METERED_USERNAME);
+    const cred = clean(process.env.METERED_CREDENTIAL);
+    if (user && cred) {
+      const host = clean(process.env.METERED_TURN_HOST) || "global.relay.metered.ca";
+      return res.json({
+        iceServers: [
+          { urls: "stun:stun.relay.metered.ca:80" },
+          { urls: `turn:${host}:80`, username: user, credential: cred },
+          { urls: `turn:${host}:80?transport=tcp`, username: user, credential: cred },
+          { urls: `turn:${host}:443`, username: user, credential: cred },
+          { urls: `turns:${host}:443?transport=tcp`, username: user, credential: cred }
+        ],
+        reason: "ok"
+      });
+    }
+
+    /* तरीका 2: पुरानी API key वाला */
     if (iceCache.servers && Date.now() - iceCache.at < 10 * 60 * 1000) {
       return res.json({ iceServers: iceCache.servers, reason: "cache" });
     }
-    const clean = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "");
     const domain = clean(process.env.METERED_DOMAIN)
       .replace(/^https?:\/\//i, "")
       .replace(/\/.*$/, "");
@@ -132,7 +151,7 @@ app.get("/ice-servers", async (_req, res) => {
     if (!domain || !key) {
       return res.json({
         iceServers: null,
-        reason: "Render में METERED_DOMAIN / METERED_API_KEY नहीं मिला"
+        reason: "Render में METERED_USERNAME / METERED_CREDENTIAL नहीं मिला"
       });
     }
 
