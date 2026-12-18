@@ -3,7 +3,7 @@
   "appName": "Shop Dialer",
   "webDir": "public",
   "server": {
-    "url": "https://आपका-render-लिंक/",
+    "url": "https://vice-changer-girl.onrender.com",
     "cleartext": false
   },
   "plugins": {
